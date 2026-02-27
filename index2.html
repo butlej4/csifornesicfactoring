@@ -1,0 +1,1085 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CSI: Forensic Factoring</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- KaTeX for Math Rendering -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
+
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Share Tech Mono', monospace;
+            background-color: #020617; /* Slate 950 */
+            color: #34d399; /* Emerald 400 */
+        }
+
+        .typewriter-text {
+            border-right: 2px solid #34d399;
+            white-space: nowrap;
+            overflow: hidden;
+            animation: typing 2s steps(40, end), blink-caret .75s step-end infinite;
+        }
+
+        @keyframes typing { from { width: 0 } to { width: 100% } }
+        @keyframes blink-caret { from, to { border-color: transparent } 50% { border-color: #34d399; } }
+
+        .scanline {
+            width: 100%;
+            height: 100px;
+            z-index: 9999;
+            position: absolute;
+            pointer-events: none;
+            background: linear-gradient(0deg, rgba(0,0,0,0) 0%, rgba(52,211,153,0.2) 50%, rgba(0,0,0,0) 100%);
+            opacity: 0.1;
+            animation: scanline 6s linear infinite;
+        }
+
+        @keyframes scanline {
+            0% { top: -100px; }
+            100% { top: 100%; }
+        }
+
+        .crt-flicker {
+            animation: flicker 0.15s infinite;
+        }
+
+        @keyframes flicker {
+            0% { opacity: 0.98; }
+            50% { opacity: 1; }
+            100% { opacity: 0.99; }
+        }
+
+        /* HARDENED: Fix KaTeX fraction/root lines hidden by Tailwind CSS reset or LMS embeds */
+        .katex, .katex * {
+            box-sizing: content-box !important;
+            border-color: currentColor;
+        }
+        .katex-display {
+            line-height: normal !important;
+            overflow-x: auto;
+            overflow-y: hidden;
+            padding: 0.5rem 0;
+        }
+        .katex .frac-line {
+            border-bottom-width: 2px !important;
+            border-bottom-style: solid !important;
+            border-color: #34d399 !important;
+        }
+        .katex .sqrt-line {
+            border-top-width: 2px !important;
+            border-top-style: solid !important;
+            border-color: #34d399 !important;
+        }
+
+        /* Custom scrollbar */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #059669; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #10b981; }
+
+        /* Security Features */
+        #anti-cheat-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background-color: rgba(2, 6, 23, 0.98);
+            backdrop-filter: blur(15px);
+            z-index: 10000;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+        }
+        #anti-cheat-overlay.active {
+            display: flex;
+        }
+        
+        #watermark-container {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            pointer-events: none;
+            z-index: 9998;
+            overflow: hidden;
+            display: flex;
+            flex-wrap: wrap;
+            opacity: 0.04;
+            user-select: none;
+        }
+        .watermark-text {
+            font-size: 2.5rem;
+            color: #ffffff;
+            transform: rotate(-30deg);
+            padding: 3rem;
+            white-space: nowrap;
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen relative">
+    
+    <!-- Ambient Effects -->
+    <div class="scanline"></div>
+    
+    <!-- Security Overlays -->
+    <div id="watermark-container"></div>
+    <div id="anti-cheat-overlay">
+        <h1 class="text-5xl font-bold mb-4 text-red-500 blink tracking-widest">SECURITY LOCKOUT</h1>
+        <p class="text-xl text-slate-300 mb-6">Window focus lost.</p>
+        <p class="text-emerald-500 text-lg border border-emerald-500 p-4 rounded bg-emerald-900/20 blink">CLICK HERE TO RESUME</p>
+    </div>
+    
+    <!-- Header -->
+    <header class="bg-slate-900 border-b-2 border-emerald-500 p-4 flex justify-between items-center relative z-10 crt-flicker">
+        <div>
+            <h1 class="text-2xl typewriter-text font-bold tracking-widest text-emerald-400">MATH_FORENSICS_DB.exe</h1>
+            <p class="text-xs text-slate-400">Department of Algebraic Justice // Authorized Personnel Only</p>
+        </div>
+        <div class="text-right">
+            <p id="detective-badge" class="text-emerald-500 font-bold">Badge ID: PENDING</p>
+            <p id="global-status" class="text-xs text-red-400 blink">SYSTEM LOCKED</p>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="flex-grow p-6 overflow-y-auto relative z-10" id="app-container">
+        <!-- Screens will be injected here by JS -->
+    </main>
+
+    <script>
+        // --- PROBLEM GENERATORS ---
+        function getRandomInt(min, max, exclude = []) {
+            let val;
+            do {
+                val = Math.floor(Math.random() * (max - min + 1)) + min;
+            } while (exclude.includes(val) || val === 0);
+            return val;
+        }
+
+        function formatQuad(a, b, c) {
+            let res = "";
+            if (a === 1) res += "x^2";
+            else if (a === -1) res += "-x^2";
+            else if (a !== 0) res += a + "x^2";
+
+            if (b === 1) res += res ? " + x" : "x";
+            else if (b === -1) res += res ? " - x" : "-x";
+            else if (b > 0) res += res ? ` + ${b}x` : `${b}x`;
+            else if (b < 0) res += res ? ` - ${Math.abs(b)}x` : `${b}x`;
+
+            if (c > 0) res += res ? ` + ${c}` : `${c}`;
+            else if (c < 0) res += res ? ` - ${Math.abs(c)}` : `${c}`;
+
+            return res || "0";
+        }
+
+        function formatLin(a, b) {
+            let res = "";
+            if (a === 1) res += "x";
+            else if (a === -1) res += "-x";
+            else if (a !== 0) res += a + "x";
+
+            if (b > 0) res += `+${b}`;
+            else if (b < 0) res += `${b}`;
+            
+            return res || "0";
+        }
+
+        function generateCase1Problems() {
+            const problems = [];
+
+            // LEVEL 1: Basic a=1 quadratics (Difference of Squares, Basic Trinomials)
+            const lvl1_data = [];
+            for(let i=0; i<40; i++) {
+                let a = getRandomInt(1, 10);
+                let b = getRandomInt(-10, 10, [a, -a]);
+                lvl1_data.push({
+                    num: `x^2 - ${a*a}`,
+                    den: formatQuad(1, b-a, -a*b),
+                    expN: formatLin(1, a),
+                    expD: formatLin(1, b)
+                });
+            }
+
+            lvl1_data.forEach((d, i) => {
+                const mistakeType = i % 3;
+                let suspectWork, mcqQuestion, options, correctOption;
+
+                if (mistakeType === 0) {
+                    suspectWork = `I crossed out the \\(x^2\\) on top and bottom. That gave me \\(\\frac{-${d.expN.split('+')[1] || d.expN.split('-')[1]}^2}{${formatLin(1, parseInt(d.expD.split('+')[1] || d.expD.split('-')[1]))}}\\).`;
+                    mcqQuestion = "Why is this cancellation illegal?";
+                    options = ["You can only cancel terms separated by multiplication, not addition/subtraction.", "They forgot to multiply by the reciprocal.", "The signs were swapped."];
+                    correctOption = 0;
+                } else if (mistakeType === 1) {
+                    suspectWork = `I factored the top as \\((x - ${Math.sqrt(parseInt(d.num.split('- ')[1]))})^2\\) and canceled one out.`;
+                    mcqQuestion = "What factoring error did they make on the numerator?";
+                    options = ["They factored a difference of squares as a perfect square trinomial.", "They used the AC method incorrectly.", "They factored out the wrong GCF."];
+                    correctOption = 0;
+                } else {
+                    suspectWork = `The denominator doesn't factor, so I just left it and canceled what I could.`;
+                    mcqQuestion = "Did the suspect miss a factoring opportunity?",
+                    options = ["Yes, the denominator is a perfect square.", "Yes, the denominator factors into two binomials.", "No, it is prime."];
+                    correctOption = 1;
+                }
+
+                problems.push({
+                    level: 1,
+                    problemText: "Simplify the following expression:",
+                    mathProblem: `\\frac{${d.num}}{${d.den}}`,
+                    suspectWork: suspectWork,
+                    mcqQuestion: mcqQuestion,
+                    options: options,
+                    correctOption: correctOption,
+                    fixInstruction: "Factor the basic polynomials (a=1) and the difference of squares, then cancel the common factor.",
+                    inputs: [
+                        { id: `c1_l1_${i}_num`, label: "Correct Numerator", expected: d.expN, placeholder: `e.g. x+8` },
+                        { id: `c1_l1_${i}_den`, label: "Correct Denominator", expected: d.expD, placeholder: `e.g. x-1` }
+                    ]
+                });
+            });
+
+            // LEVEL 2: Greatest Common Factor (GCF) + Basic Trinomials
+            const lvl2_data = [];
+            for(let i=0; i<40; i++) {
+                let c = getRandomInt(2, 9);
+                let a = getRandomInt(-9, 9);
+                let b = getRandomInt(-9, 9, [a, -a]);
+                lvl2_data.push({
+                    num: formatQuad(c, c*a, 0),
+                    den: formatQuad(1, a+b, a*b),
+                    expN: `${c}x`,
+                    expD: formatLin(1, b),
+                    c: c
+                });
+            }
+
+            lvl2_data.forEach((d, i) => {
+                const mistakeType = i % 3;
+                let suspectWork, mcqQuestion, options, correctOption;
+
+                if (mistakeType === 0) {
+                    suspectWork = `I saw an \\(x\\) in every term on top and bottom, so I crossed them all out!`;
+                    mcqQuestion = "What is wrong with crossing out variables like this?";
+                    options = ["It ignores the constants.", "You cannot cancel terms separated by addition or subtraction.", "They should have subtracted the exponents."];
+                    correctOption = 1;
+                } else if (mistakeType === 1) {
+                    suspectWork = `I factored the top as \\(${d.c}(x^2 + ${d.num.split('x')[1]}x)\\) and stopped there.`;
+                    mcqQuestion = "Did the suspect factor the numerator completely?",
+                    options = ["Yes, that is the GCF.", "No, they should have factored out an 'x' as well to get the greatest common factor.", "No, it's a difference of squares."];
+                    correctOption = 1;
+                } else {
+                    suspectWork = `I canceled the first terms. \\(\\frac{${d.num.split(' ')[0]}}{x^2} = ${d.c}\\).`;
+                    mcqQuestion = "Identify the procedural error:",
+                    options = ["They divided incorrectly.", "They factored incorrectly.", "Illegal cancellation! They canceled pieces of a polynomial without factoring first."];
+                    correctOption = 2;
+                }
+
+                problems.push({
+                    level: 2,
+                    problemText: "Simplify the following expression:",
+                    mathProblem: `\\frac{${d.num}}{${d.den}}`,
+                    suspectWork: suspectWork,
+                    mcqQuestion: mcqQuestion,
+                    options: options,
+                    correctOption: correctOption,
+                    fixInstruction: "Pull out the GCF from the numerator, factor the denominator, and cancel.",
+                    inputs: [
+                        { id: `c1_l2_${i}_num`, label: "Correct Numerator", expected: d.expN, placeholder: `e.g. 7x` },
+                        { id: `c1_l2_${i}_den`, label: "Correct Denominator", expected: d.expD, placeholder: `e.g. x+9` }
+                    ]
+                });
+            });
+
+            // LEVEL 3: Quadratics where a > 1 (AC Method)
+            const lvl3_data = [];
+            const a_b_pairs = [[2,1],[2,-1],[2,3],[2,-3],[3,1],[3,-2],[4,1],[4,-3],[5,2],[5,-1]];
+            for(let i=0; i<40; i++) {
+                let pair = a_b_pairs[Math.floor(Math.random()*a_b_pairs.length)];
+                let a = pair[0], b = pair[1];
+                let c = getRandomInt(-7, 7);
+                let d = getRandomInt(-7, 7, [c]);
+                lvl3_data.push({
+                    num: formatQuad(a, a*c+b, b*c),
+                    den: formatQuad(a, a*d+b, b*d),
+                    expN: formatLin(1, c),
+                    expD: formatLin(1, d),
+                    a: a,
+                    badNum: `(${a}x${b>0?'+'+b:b})(x${c>0?'+'+c:c})`
+                });
+            }
+
+            lvl3_data.forEach((d, i) => {
+                const mistakeType = i % 3;
+                let suspectWork, mcqQuestion, options, correctOption;
+
+                if (mistakeType === 0) {
+                    suspectWork = `I just looked for numbers that multiply to ${d.num.split(' ').pop()} and add to the middle term.`;
+                    mcqQuestion = "Why doesn't the basic shortcut work here?",
+                    options = ["Because there is a negative sign.", "Because the leading coefficient 'a' is greater than 1. You must use the AC method.", "Because it is already prime."];
+                    correctOption = 1;
+                } else if (mistakeType === 1) {
+                    suspectWork = `I canceled the ${d.a}x^2 from the top and bottom immediately.`;
+                    mcqQuestion = "Why is this a fatal error?",
+                    options = ["You cannot cancel terms that are part of an addition/subtraction string.", "They forgot to divide the constants.", "They need to take the square root first."];
+                    correctOption = 0;
+                } else {
+                    suspectWork = `I factored the numerator to \\(${d.badNum}\\), but I might have messed up the signs.`;
+                    mcqQuestion = "What is the best way to verify if a factored polynomial is correct before proceeding?",
+                    options = ["Check the back of the book.", "Use the quadratic formula.", "Multiply the binomials back together (FOIL) to see if it matches the original."];
+                    correctOption = 2;
+                }
+
+                problems.push({
+                    level: 3,
+                    problemText: "Simplify the following expression:",
+                    mathProblem: `\\frac{${d.num}}{${d.den}}`,
+                    suspectWork: suspectWork,
+                    mcqQuestion: mcqQuestion,
+                    options: options,
+                    correctOption: correctOption,
+                    fixInstruction: "Use the AC method or grouping to factor both the numerator and denominator, then cancel.",
+                    inputs: [
+                        { id: `c1_l3_${i}_num`, label: "Correct Numerator", expected: d.expN, placeholder: `e.g. 3x-2` },
+                        { id: `c1_l3_${i}_den`, label: "Correct Denominator", expected: d.expD, placeholder: `e.g. x+6` }
+                    ]
+                });
+            });
+
+            // LEVEL 4: Factoring 4 terms by grouping
+            const lvl4_data = [];
+            for(let i=0; i<40; i++) {
+                let a = getRandomInt(2, 12);
+                let b = getRandomInt(-8, 8);
+                let c = getRandomInt(-8, 8, [b]);
+                
+                let term2 = b === 1 ? "+ x^2" : (b === -1 ? "- x^2" : (b > 0 ? `+ ${b}x^2` : `- ${Math.abs(b)}x^2`));
+                let term3 = a === 1 ? "+ x" : (a === -1 ? "- x" : (a > 0 ? `+ ${a}x` : `- ${Math.abs(a)}x`));
+                let term4 = (a*b) > 0 ? `+ ${a*b}` : `- ${Math.abs(a*b)}`;
+                
+                lvl4_data.push({
+                    num: `x^3 ${term2} ${term3} ${term4}`.replace(/\s+/g, ' '),
+                    den: formatQuad(1, b+c, b*c),
+                    expN: `x^2+${a}`,
+                    expD: formatLin(1, c),
+                    a: a,
+                    badGrp: `(x^2+${a})(${formatLin(1, -b)})`
+                });
+            }
+
+            lvl4_data.forEach((d, i) => {
+                const mistakeType = i % 3;
+                let suspectWork, mcqQuestion, options, correctOption;
+
+                if (mistakeType === 0) {
+                    suspectWork = `I factored the top into \\(${d.badGrp}\\) by grouping the first two and last two terms.`;
+                    mcqQuestion = "Where did the suspect mess up the grouping?",
+                    options = ["They pulled out the wrong GCF.", "They didn't pull out the negative sign correctly, resulting in mismatched binomials inside the parentheses.", "They forgot to multiply the outside terms."];
+                    correctOption = 1;
+                } else if (mistakeType === 1) {
+                    suspectWork = `I canceled the \\(x^2\\) from the denominator with the \\(x^3\\) in the numerator.`;
+                    mcqQuestion = "What law of algebra did they violate?",
+                    options = ["Cannot divide exponents.", "Cannot cancel addends/terms, only factors.", "They should have added the exponents."];
+                    correctOption = 1;
+                } else {
+                    suspectWork = `I factored out an 'x' from the whole numerator.`;
+                    mcqQuestion = "Is there a GCF of 'x' for the entire numerator?",
+                    options = ["Yes, because there are x's.", "No, the last term is a constant and doesn't have an 'x'.", "Yes, but you shouldn't factor it out."];
+                    correctOption = 1;
+                }
+
+                problems.push({
+                    level: 4,
+                    problemText: "Simplify the following expression:",
+                    mathProblem: `\\frac{${d.num}}{${d.den}}`,
+                    suspectWork: suspectWork,
+                    mcqQuestion: mcqQuestion,
+                    options: options,
+                    correctOption: correctOption,
+                    fixInstruction: "Factor the 4-term polynomial by grouping. Factor the denominator trinomial. Then cancel.",
+                    inputs: [
+                        { id: `c1_l4_${i}_num`, label: "Correct Numerator", expected: d.expN, placeholder: `e.g. x^2+9` },
+                        { id: `c1_l4_${i}_den`, label: "Correct Denominator", expected: d.expD, placeholder: `e.g. x-5` }
+                    ]
+                });
+            });
+
+            // LEVEL 5: Sum & Difference of Cubes
+            const lvl5_data = [];
+            for(let i=0; i<40; i++) {
+                let isSum = Math.random() > 0.5;
+                let a = getRandomInt(1, 6);
+                let b = getRandomInt(-8, 8, [isSum ? a : -a]);
+                
+                lvl5_data.push({
+                    isSum: isSum,
+                    c: a,
+                    num: isSum ? `x^3 + ${a*a*a}` : `x^3 - ${a*a*a}`,
+                    den: isSum ? formatQuad(1, a+b, a*b) : formatQuad(1, b-a, -a*b),
+                    expN: isSum ? formatQuad(1, -a, a*a) : formatQuad(1, a, a*a),
+                    expD: formatLin(1, b)
+                });
+            }
+
+            lvl5_data.forEach((d, i) => {
+                const mistakeType = i % 3;
+                let suspectWork, mcqQuestion, options, correctOption;
+
+                if (mistakeType === 0) {
+                    suspectWork = `I factored the numerator as \\((x ${d.isSum ? '+' : '-'} ${d.c})^3\\).`;
+                    mcqQuestion = "What is the correct formula for factoring this binomial?",
+                    options = ["SOAP: Same, Opposite, Always Positive for the signs of the binomial and trinomial.", "It is a perfect cube trinomial.", "You cannot factor it."];
+                    correctOption = 0;
+                } else if (mistakeType === 1) {
+                    suspectWork = `I factored the top using SOAP, but my trinomial was \\(x^2 ${d.isSum ? '-' : '+'} ${d.c*2}x + ${d.c*d.c}\\).`;
+                    mcqQuestion = "What is wrong with their trinomial?",
+                    options = ["The middle term should be 'ab', not '2ab'.", "The signs are wrong.", "The last term should be cubed."];
+                    correctOption = 0;
+                } else {
+                    suspectWork = `I tried to factor the trinomial I got from the SOAP formula again.`;
+                    mcqQuestion = "Does the trinomial part of the sum/difference of cubes formula factor further?",
+                    options = ["Yes, always.", "Only if 'a' is even.", "No, it is always prime."];
+                    correctOption = 2;
+                }
+
+                problems.push({
+                    level: 5,
+                    problemText: "Simplify the following expression:",
+                    mathProblem: `\\frac{${d.num}}{${d.den}}`,
+                    suspectWork: suspectWork,
+                    mcqQuestion: mcqQuestion,
+                    options: options,
+                    correctOption: correctOption,
+                    fixInstruction: "Factor the numerator using the Sum/Difference of Cubes formula. Factor the denominator completely, then cancel.",
+                    inputs: [
+                        { id: `c1_l5_${i}_num`, label: "Correct Numerator", expected: d.expN, placeholder: `e.g. x^2+6x+36` },
+                        { id: `c1_l5_${i}_den`, label: "Correct Denominator", expected: d.expD, placeholder: `e.g. x-6` }
+                    ]
+                });
+            });
+
+            return problems;
+        }
+
+        function generateCase2Problems() {
+            const problems = [];
+            
+            // Template 1 (Levels 1 & 2): Linear / Linear (a=1) -> (x+b) / (x+d)
+            const t1_vals = [];
+            for(let i=0; i<40; i++) {
+                let isLvl1 = i % 2 === 0;
+                let d = getRandomInt(-12, 12);
+                let r = isLvl1 ? getRandomInt(1, 15) : getRandomInt(-15, -1);
+                t1_vals.push([r + d, d]);
+            }
+            
+            t1_vals.forEach(([b, d], i) => {
+                let r = b - d;
+                problems.push({
+                    level: i % 2 === 0 ? 1 : 2,
+                    problemText: "Rewrite using long division:",
+                    mathProblem: `\\frac{x + ${b}}{x + ${d}}`,
+                    suspectWork: `I saw an \\(x\\) on the top and bottom, so I crossed them out. That left me with \\(\\frac{${b}}{${d}}\\)!`,
+                    mcqQuestion: "Where did the suspect botch the procedure?",
+                    options: [
+                        "Illegal cancellation! You cannot cancel terms separated by addition.",
+                        "They should have used Synthetic Division instead.",
+                        "They subtracted instead of adding."
+                    ],
+                    correctOption: 0,
+                    fixInstruction: "Perform long division. How many times does \\(x\\) go into \\(x\\)? Multiply and subtract to find the remainder.",
+                    divisor: `x + ${d}`,
+                    inputs: [
+                        { id: `c2_t1_${i}_q`, label: "Quotient", expected: `1`, placeholder: `e.g. 2` },
+                        { id: `c2_t1_${i}_r`, label: "Remainder", expected: `${r}`, placeholder: `e.g. 15` }
+                    ]
+                });
+            });
+
+            // Template 2 (Levels 3 & 4): Linear / Linear (a>1) -> (ax+b) / (x+d)
+            const t2_vals = [];
+            for(let i=0; i<40; i++) {
+                let isLvl3 = i % 2 === 0;
+                let a = getRandomInt(2, 9);
+                let d = getRandomInt(-12, 12);
+                let r = isLvl3 ? getRandomInt(1, 15) : getRandomInt(-15, -1);
+                t2_vals.push([a, r + (a * d), d]);
+            }
+            
+            t2_vals.forEach(([a, b, d], i) => {
+                let r = b - a * d;
+                problems.push({
+                    level: i % 2 === 0 ? 3 : 4,
+                    problemText: "Rewrite using long division:",
+                    mathProblem: `\\frac{${a}x + ${b}}{x + ${d}}`,
+                    suspectWork: `I set up the division. \\(x\\) goes into \\(${a}x\\) exactly ${a} times. So the quotient is ${a}. Then I just brought down the ${b} as the remainder.`,
+                    mcqQuestion: "Where did the suspect botch the procedure?",
+                    options: [
+                        "They shouldn't have used division for this.",
+                        `Forgot to multiply the quotient (${a}) by the \\(+${d}\\) in the divisor and subtract it from ${b}.`,
+                        "Added the remainder incorrectly."
+                    ],
+                    correctOption: 1,
+                    fixInstruction: "Perform the long division correctly. Multiply the quotient by the ENTIRE divisor and subtract.",
+                    divisor: `x + ${d}`,
+                    inputs: [
+                        { id: `c2_t2_${i}_q`, label: "Quotient", expected: `${a}`, placeholder: `e.g. 8` },
+                        { id: `c2_t2_${i}_r`, label: "Remainder", expected: `${r}`, placeholder: `e.g. -12` }
+                    ]
+                });
+            });
+
+            // Template 3 (Level 5): Quadratic / Linear -> (ax^2+bx+c) / (x+d)
+            const t3_vals = [];
+            for(let i=0; i<40; i++) {
+                let a = getRandomInt(1, 5);
+                let d = getRandomInt(-9, 9);
+                let e = getRandomInt(-9, 9);
+                let r = getRandomInt(-15, 15);
+                if (r === 0) r = 5;
+
+                if (Math.random() < 0.2) { // 20% chance of a missing middle term
+                    e = -a * d;
+                }
+
+                let b = (a * d) + e;
+                let c = (e * d) + r;
+                t3_vals.push([a, b, c, d]);
+            }
+            
+            t3_vals.forEach(([a, b, c, d], i) => {
+                let e = b - a*d;
+                let r = c - e*d;
+                
+                let mathProb;
+                let fixIns;
+                let qTerm2 = e === 0 ? "" : (e > 0 ? `+${e}` : `${e}`);
+                let expectedQ = a === 1 ? `x${qTerm2}` : `${a}x${qTerm2}`;
+                
+                if (b === 0) {
+                    mathProb = `\\frac{${a===1?'':a}x^2 ${c>0?'+'+c:c}}{x ${d>0?'+'+d:d}}`;
+                    fixIns = "Set up the division house with a placeholder \\(0x\\) to keep your columns aligned!";
+                } else {
+                    mathProb = `\\frac{${a===1?'':a}x^2 ${b>0?'+'+b:b}x ${c>0?'+'+c:c}}{x ${d>0?'+'+d:d}}`;
+                    fixIns = "Perform the long division correctly. Multiply the quotient term by the ENTIRE divisor and SUBTRACT.";
+                }
+
+                problems.push({
+                    level: 5,
+                    problemText: "Rewrite using long division:",
+                    mathProblem: mathProb,
+                    suspectWork: "I tried to divide the big terms, but then the negative signs got crazy when I subtracted the bottom row. I probably added instead of subtracting somewhere.",
+                    mcqQuestion: "What is the most common fatal error in polynomial long division?",
+                    options: [
+                        "Dividing the remainder by the quotient.",
+                        "Failing to distribute the subtraction sign to the ENTIRE binomial being subtracted.",
+                        "Factoring the divisor incorrectly."
+                    ],
+                    correctOption: 1,
+                    fixInstruction: fixIns,
+                    divisor: `x ${d>0?'+'+d:d}`,
+                    inputs: [
+                        { id: `c2_t3_${i}_q`, label: "Quotient", expected: expectedQ, placeholder: `e.g. 4x-1` },
+                        { id: `c2_t3_${i}_r`, label: "Remainder", expected: `${r}`, placeholder: `e.g. 12` }
+                    ]
+                });
+            });
+
+            return problems;
+        }
+
+        // --- GAME DATA ---
+        const cases = [
+            {
+                id: 1,
+                title: "The Counterfeit Fraction",
+                type: "Simplifying Rational Expressions",
+                difficulty: "Level 1",
+                currentProblemIndex: 0,
+                currentAttempts: 0,
+                solved: false,
+                totalProblemsSeen: 0,
+                allProblems: generateCase1Problems(),
+                activeProblems: []
+            },
+            {
+                id: 2,
+                title: "The Long Division Larceny",
+                type: "Polynomial Long Division",
+                difficulty: "Level 2",
+                currentProblemIndex: 0,
+                currentAttempts: 0,
+                solved: false,
+                totalProblemsSeen: 0,
+                allProblems: generateCase2Problems(),
+                activeProblems: []
+            }
+        ];
+
+        let detectiveName = "";
+        let gameStartTime = null;
+
+        // --- CORE FUNCTIONS ---
+
+        function renderMath() {
+            setTimeout(() => {
+                if (window.renderMathInElement) {
+                    window.renderMathInElement(document.body, {
+                        delimiters: [
+                            {left: '$$', right: '$$', display: true},
+                            {left: '\\(', right: '\\)', display: false}
+                        ],
+                        throwOnError: false
+                    });
+                }
+            }, 50);
+        }
+
+        function setScreen(htmlContent) {
+            const container = document.getElementById('app-container');
+            container.style.opacity = '0';
+            setTimeout(() => {
+                container.innerHTML = htmlContent;
+                container.style.transition = 'opacity 0.3s ease';
+                container.style.opacity = '1';
+                renderMath();
+            }, 300);
+        }
+
+        function handleLogin() {
+            const input = document.getElementById('login-name').value.trim();
+            if (input) {
+                detectiveName = input;
+                document.getElementById('detective-badge').innerText = `Badge ID: DET-${detectiveName.toUpperCase().substring(0, 3)}-99`;
+                document.getElementById('global-status').innerText = "Database Connected";
+                document.getElementById('global-status').classList.remove('text-red-400', 'blink');
+                document.getElementById('global-status').classList.add('text-emerald-400');
+                
+                // Activate Security Watermark
+                const wmContainer = document.getElementById('watermark-container');
+                wmContainer.innerHTML = '';
+                for(let i=0; i<60; i++) {
+                    const span = document.createElement('span');
+                    span.className = 'watermark-text font-bold';
+                    span.innerText = detectiveName;
+                    wmContainer.appendChild(span);
+                }
+
+                gameStartTime = Date.now(); // Start the timer silently
+                initializeGameSession();
+                showDashboard();
+            } else {
+                document.getElementById('login-feedback').innerText = "Error: Alias required to proceed.";
+            }
+        }
+
+        // --- SECURITY LISTENERS ---
+        window.addEventListener('blur', () => {
+            if (detectiveName && !checkGameComplete()) { // Only lock if logged in and not finished
+                document.getElementById('anti-cheat-overlay').classList.add('active');
+            }
+        });
+
+        window.addEventListener('focus', () => {
+            document.getElementById('anti-cheat-overlay').classList.remove('active');
+        });
+        
+        // Anti-Right-Click / Print (Basic Deterrent)
+        window.addEventListener('contextmenu', e => e.preventDefault());
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'PrintScreen' || (e.ctrlKey && e.key === 'p')) {
+                e.preventDefault();
+                document.getElementById('anti-cheat-overlay').classList.add('active');
+                setTimeout(() => document.getElementById('anti-cheat-overlay').classList.remove('active'), 2000);
+            }
+        });
+
+        function initializeGameSession() {
+            cases.forEach(c => {
+                c.activeProblems = [];
+                // Pick exactly 5 problems with progressive difficulty: 1, 2, 3, 4, 5
+                const threatLevels = [1, 2, 3, 4, 5];
+                threatLevels.forEach(lvl => {
+                    let levelProblems = c.allProblems.filter(p => p.level === lvl && !c.activeProblems.includes(p));
+                    if (levelProblems.length > 0) {
+                        let randomIdx = Math.floor(Math.random() * levelProblems.length);
+                        c.activeProblems.push(levelProblems[randomIdx]);
+                    }
+                });
+                c.currentProblemIndex = 0;
+                c.currentAttempts = 0;
+                c.solved = false;
+                c.totalProblemsSeen = 5; // Start with the base 5 required problems
+            });
+        }
+
+        function swapCurrentProblem(caseData) {
+            const currentProblem = caseData.activeProblems[caseData.currentProblemIndex];
+            const level = currentProblem.level;
+            
+            // Find unused problems of the same level
+            let available = caseData.allProblems.filter(p => p.level === level && !caseData.activeProblems.includes(p));
+            
+            if (available.length > 0) {
+                let randomIdx = Math.floor(Math.random() * available.length);
+                caseData.activeProblems[caseData.currentProblemIndex] = available[randomIdx];
+            } else {
+                let anyFromLevel = caseData.allProblems.filter(p => p.level === level);
+                let randomIdx = Math.floor(Math.random() * anyFromLevel.length);
+                caseData.activeProblems[caseData.currentProblemIndex] = anyFromLevel[randomIdx];
+            }
+            caseData.currentAttempts = 0;
+            caseData.totalProblemsSeen++; // Increment the evidence tracker
+        }
+
+        function showDashboard() {
+            if (checkGameComplete()) {
+                showVictoryScreen();
+                return;
+            }
+
+            let html = `
+                <div class="max-w-4xl mx-auto">
+                    <h2 class="text-xl mb-6 text-slate-300 border-b border-slate-700 pb-2">ACTIVE CASE FILES</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-4">
+            `;
+
+            cases.forEach(c => {
+                const isSolved = c.solved;
+                const statusColor = isSolved ? 'text-emerald-500' : 'text-amber-400';
+                const statusText = isSolved ? 'CASE CLOSED' : 'EVIDENCE PENDING';
+                const buttonText = isSolved ? 'Review File' : 'Process Evidence';
+                const progress = isSolved ? c.activeProblems.length : c.currentProblemIndex;
+                const total = c.activeProblems.length;
+
+                html += `
+                    <div class="flex flex-col group">
+                        <!-- Folder Tab -->
+                        <div class="flex">
+                            <div class="bg-slate-900 border-t border-l border-r ${isSolved ? 'border-emerald-500/50' : 'border-slate-700'} group-hover:border-emerald-500 transition-colors rounded-t-lg px-4 py-1.5 text-xs text-slate-500 font-bold z-10 relative uppercase tracking-widest" style="margin-bottom: -1px;">
+                                FILE_ID_${c.id}
+                            </div>
+                        </div>
+                        <!-- Folder Body -->
+                        <div class="bg-slate-900 border ${isSolved ? 'border-emerald-500/50' : 'border-slate-700'} p-6 rounded-b-lg rounded-tr-lg shadow-lg relative overflow-hidden group-hover:border-emerald-500 transition-colors z-0">
+                            <div class="absolute top-0 right-0 p-2 text-xs font-bold ${statusColor} bg-slate-950 border-b border-l ${isSolved ? 'border-emerald-500/50' : 'border-slate-700'} group-hover:border-emerald-500 rounded-bl-lg transition-colors">${statusText}</div>
+                            <h3 class="text-xl font-bold text-emerald-400 mb-2 mt-2">FILE #${c.id}: ${c.title}</h3>
+                            <p class="text-sm text-slate-400 mb-4">Type: ${c.type}</p>
+                            
+                            <div class="mb-4">
+                                <div class="w-full bg-slate-800 rounded-full h-2">
+                                    <div class="bg-emerald-500 h-2 rounded-full" style="width: ${(progress/total)*100}%"></div>
+                                </div>
+                                <p class="text-xs text-slate-500 mt-1 text-right">${progress}/${total} Items Processed</p>
+                            </div>
+                            
+                            <button onclick="${isSolved ? '' : `showCase(${c.id})`}" class="w-full bg-slate-800 hover:bg-emerald-900 border border-slate-600 hover:border-emerald-400 text-emerald-300 py-2 rounded transition-colors ${isSolved ? 'opacity-50 cursor-not-allowed' : ''}">
+                                ${buttonText}
+                            </button>
+                        </div>
+                    </div>
+                `;
+            });
+
+            html += `</div></div>`;
+            setScreen(html);
+        }
+
+        function showCase(caseId) {
+            const caseData = cases.find(c => c.id === caseId);
+            const currentProblem = caseData.activeProblems[caseData.currentProblemIndex];
+
+            let html = `
+                <div class="max-w-3xl mx-auto">
+                    <div class="flex justify-between items-center mb-6">
+                        <button onclick="showDashboard()" class="text-slate-400 hover:text-emerald-400 text-sm"><< Return to Dashboard</button>
+                        <span class="text-emerald-500 font-bold">Evidence Item: ${caseData.currentProblemIndex + 1}/${caseData.activeProblems.length}</span>
+                    </div>
+
+                    <div class="flex flex-col">
+                        <!-- Folder Tab -->
+                        <div class="flex">
+                            <div class="bg-slate-900 border-t border-l border-r border-slate-700 rounded-t-lg px-6 py-2 text-sm text-emerald-500 font-bold z-10 relative uppercase tracking-widest" style="margin-bottom: -1px;">
+                                ACTIVE_FILE_${caseData.id}
+                            </div>
+                        </div>
+                        
+                        <!-- Folder Body -->
+                        <div class="bg-slate-950 border border-slate-700 rounded-b-lg rounded-tr-lg shadow-2xl overflow-hidden relative z-0">
+                            <div class="bg-slate-900 border-b border-slate-700 p-4 flex justify-between items-center">
+                                <h2 class="font-bold text-emerald-400 text-xl">${caseData.title}</h2>
+                                <span class="text-xs text-amber-500 bg-amber-500/10 px-2 py-1 border border-amber-500/20 rounded">THREAT LEVEL: ${currentProblem.level}</span>
+                            </div>
+                        
+                        <div class="p-6">
+                            <!-- Problem Display -->
+                            <div class="bg-slate-900 p-6 rounded mb-8 border border-slate-700 text-center text-xl">
+                                <p class="text-slate-400 text-sm mb-4">${currentProblem.problemText}</p>
+                                <div class="text-3xl leading-normal py-4 overflow-x-auto">$$${currentProblem.mathProblem}$$</div>
+                            </div>
+
+                            <!-- Suspect Work -->
+                            <div class="mb-8">
+                                <h3 class="text-amber-500 font-bold mb-2 text-sm uppercase tracking-wider">> Intercepted Suspect Logic</h3>
+                                <div class="bg-amber-900/20 border-l-4 border-amber-500 p-4 text-slate-300 italic">
+                                    "${currentProblem.suspectWork}"
+                                </div>
+                            </div>
+
+                            <!-- Phase 1: Identify Error -->
+                            <div id="phase1-container" class="mb-8">
+                                <h3 class="text-emerald-400 font-bold mb-4 text-lg">PHASE 1: FORENSIC ANALYSIS</h3>
+                                <p class="mb-4 text-slate-300">${currentProblem.mcqQuestion}</p>
+                                
+                                <div class="space-y-3">
+            `;
+
+            currentProblem.options.forEach((opt, idx) => {
+                html += `
+                                    <label class="block bg-slate-800 border border-slate-700 p-3 rounded cursor-pointer hover:border-emerald-500 transition-colors">
+                                        <input type="radio" name="mcq" value="${idx}" class="mr-3 accent-emerald-500">
+                                        <span class="text-sm">${opt}</span>
+                                    </label>
+                `;
+            });
+
+            html += `
+                                </div>
+                                <button onclick="checkPhase1(${caseData.id})" class="mt-4 bg-emerald-600 hover:bg-emerald-500 text-slate-900 font-bold py-2 px-6 rounded-sm text-sm transition-colors">Analyze Error</button>
+                                <div id="mcq-feedback" class="mt-2 text-sm"></div>
+                            </div>
+
+                            <!-- Phase 2: Process Evidence (Hidden initially) -->
+                            <div id="phase2-container" class="hidden opacity-0 transition-opacity duration-500">
+                                <h3 class="text-emerald-400 font-bold mb-4 text-lg mt-8 pt-6 border-t border-slate-700">PHASE 2: PROCESS EVIDENCE</h3>
+                                <p class="mb-6 text-slate-300">${currentProblem.fixInstruction}</p>
+                                
+                                <div class="space-y-4 max-w-xl mx-auto bg-slate-900 p-6 rounded border border-slate-700">
+            `;
+
+            if (caseData.id === 1) {
+                // Render as a vertical fraction for Case 1 (Hardened against LMS CSS overrides)
+                html += `
+                    <div class="flex flex-col items-center w-56 mx-auto">
+                        <label class="block text-emerald-500 text-xs mb-4 text-center w-full uppercase tracking-wider">> Final Fraction</label>
+                        <input type="text" id="${currentProblem.inputs[0].id}" class="!w-full !text-center !bg-slate-800 !border !border-slate-600 !text-emerald-300 !p-3 !text-lg !font-mono focus:!border-emerald-500 focus:!outline-none !rounded-t !m-0" style="margin-bottom: 0 !important;" placeholder="${currentProblem.inputs[0].placeholder}">
+                        <div class="!w-full !h-1 !bg-slate-500 !my-0" style="margin: 0 !important;"></div>
+                        <input type="text" id="${currentProblem.inputs[1].id}" class="!w-full !text-center !bg-slate-800 !border !border-slate-600 !text-emerald-300 !p-3 !text-lg !font-mono focus:!border-emerald-500 focus:!outline-none !rounded-b !m-0" style="margin-top: 0 !important;" placeholder="${currentProblem.inputs[1].placeholder}">
+                    </div>
+                `;
+            } else if (caseData.id === 2) {
+                // Render as Remainder/Divisor + Quotient for Case 2 (Hardened against LMS CSS overrides)
+                html += `
+                    <div class="flex flex-row flex-wrap items-center justify-center gap-4 w-full mt-2">
+                        <div class="flex flex-col items-center">
+                            <label class="block text-emerald-500 text-xs mb-2 uppercase tracking-wider">> Remainder</label>
+                            <input type="text" id="${currentProblem.inputs[1].id}" class="!w-32 !text-center !bg-slate-800 !border !border-slate-600 !text-emerald-300 !p-3 !text-lg !font-mono focus:!border-emerald-500 focus:!outline-none !rounded-t !m-0" style="margin-bottom: 0 !important;" placeholder="${currentProblem.inputs[1].placeholder}">
+                            <div class="!w-full !h-1 !bg-slate-500 !my-0" style="margin: 0 !important;"></div>
+                            <div class="!w-32 !flex !items-center !justify-center !bg-slate-800/50 !border !border-slate-600 !text-emerald-300/70 !p-2 !text-lg !font-mono !rounded-b !m-0" style="margin-top: 0 !important;">${currentProblem.divisor}</div>
+                        </div>
+                        
+                        <div class="text-2xl text-emerald-500 font-bold mt-6">+</div>
+                        
+                        <div class="flex flex-col items-center">
+                            <label class="block text-emerald-500 text-xs mb-2 uppercase tracking-wider">> Quotient</label>
+                            <input type="text" id="${currentProblem.inputs[0].id}" class="!w-48 !text-center !bg-slate-800 !border !border-slate-600 !text-emerald-300 !p-3 !text-lg !font-mono focus:!border-emerald-500 focus:!outline-none !rounded !m-0" placeholder="${currentProblem.inputs[0].placeholder}">
+                        </div>
+                    </div>
+                `;
+            } else {
+                // Render standard input fields as a fallback
+                currentProblem.inputs.forEach(input => {
+                    html += `
+                        <div>
+                            <label class="block text-slate-400 text-xs mb-1">${input.label}</label>
+                            <input type="text" id="${input.id}" class="w-full bg-slate-800 border border-slate-600 text-white p-2 text-sm focus:border-emerald-500 focus:outline-none font-mono" placeholder="${input.placeholder}">
+                        </div>
+                    `;
+                });
+            }
+
+            html += `
+                                </div>
+                                <button onclick="checkPhase2(${caseData.id})" class="mt-6 bg-emerald-600 hover:bg-emerald-500 text-slate-900 font-bold py-2 px-6 rounded-sm text-sm">
+                                    Process Correct Solution
+                                </button>
+                                <div id="fix-feedback" class="mt-2 text-sm"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            setScreen(html);
+        }
+
+        function checkPhase1(caseId) {
+            const caseData = cases.find(c => c.id === caseId);
+            const currentProblem = caseData.activeProblems[caseData.currentProblemIndex];
+            const selected = document.querySelector('input[name="mcq"]:checked');
+            const feedbackEl = document.getElementById('mcq-feedback');
+
+            if (!selected) {
+                feedbackEl.textContent = "Please select an analysis.";
+                feedbackEl.className = "mt-2 text-sm text-amber-500 block";
+                return;
+            }
+
+            if (parseInt(selected.value) === currentProblem.correctOption) {
+                caseData.currentAttempts = 0; // Reset attempts for Phase 2
+                feedbackEl.innerHTML = "✓ Correct analysis. Error identified. Proceed to fix.";
+                feedbackEl.className = "mt-2 text-sm text-emerald-400 block font-bold";
+                
+                // Lock inputs
+                document.querySelectorAll('input[name="mcq"]').forEach(el => el.disabled = true);
+                event.target.style.display = 'none'; // hide submit button
+                
+                // Reveal phase 2
+                const p2 = document.getElementById('phase2-container');
+                p2.classList.remove('hidden');
+                setTimeout(() => p2.classList.remove('opacity-0'), 50);
+            } else {
+                caseData.currentAttempts++;
+                if (caseData.currentAttempts >= 2) {
+                    feedbackEl.textContent = "Maximum attempts reached. Generating alternate evidence...";
+                    feedbackEl.className = "mt-2 text-sm text-red-500 block font-bold";
+                    
+                    document.querySelectorAll('input[name="mcq"]').forEach(el => el.disabled = true);
+                    event.target.style.display = 'none';
+                    
+                    swapCurrentProblem(caseData);
+                    setTimeout(() => { showCase(caseId); }, 2000);
+                } else {
+                    feedbackEl.textContent = "Incorrect analysis. Review the suspect's work again. (1 attempt remaining)";
+                    feedbackEl.className = "mt-2 text-sm text-red-400 block";
+                }
+            }
+        }
+
+        function cleanInput(str) {
+            return str.replace(/\s+/g, '').toLowerCase().replace(/\+-/g, '-');
+        }
+
+        function checkPhase2(caseId) {
+            const caseData = cases.find(c => c.id === caseId);
+            const currentProblem = caseData.activeProblems[caseData.currentProblemIndex];
+            let allCorrect = true;
+            const feedbackEl = document.getElementById('fix-feedback');
+
+            currentProblem.inputs.forEach(inputData => {
+                const el = document.getElementById(inputData.id);
+                const val = cleanInput(el.value);
+                const expected = cleanInput(inputData.expected);
+
+                if (val !== expected) {
+                    allCorrect = false;
+                    el.classList.add('!border-red-500');
+                    el.classList.remove('!border-slate-600', '!border-emerald-500');
+                } else {
+                    el.classList.add('!border-emerald-500');
+                    el.classList.remove('!border-slate-600', '!border-red-500');
+                }
+            });
+
+            if (allCorrect) {
+                caseData.currentAttempts = 0; // Reset for next problem
+                caseData.currentProblemIndex++;
+                if (caseData.currentProblemIndex >= caseData.activeProblems.length) {
+                    caseData.solved = true;
+                    feedbackEl.textContent = "Processing... CASE CLOSED. All evidence verified.";
+                    feedbackEl.className = "mt-4 text-sm text-emerald-400 block font-bold typewriter-text text-lg";
+                    setTimeout(() => { showDashboard(); }, 1500);
+                } else {
+                    feedbackEl.textContent = "Processing... SUCCESS. Loading next evidence...";
+                    feedbackEl.className = "mt-4 text-sm text-emerald-400 block font-bold typewriter-text text-lg";
+                    setTimeout(() => { showCase(caseId); }, 1500);
+                }
+            } else {
+                caseData.currentAttempts++;
+                if (caseData.currentAttempts >= 2) {
+                    feedbackEl.textContent = "Maximum attempts reached. Generating alternate evidence...";
+                    feedbackEl.className = "mt-4 text-sm text-red-500 block font-bold typewriter-text text-lg";
+                    swapCurrentProblem(caseData);
+                    setTimeout(() => { showCase(caseId); }, 2000);
+                } else {
+                    feedbackEl.textContent = "Data rejection. Solution is incorrect. Try again. (1 attempt remaining)";
+                    feedbackEl.className = "mt-4 text-sm text-amber-500 block";
+                }
+            }
+        }
+
+        function checkGameComplete() {
+            return cases.every(c => c.solved);
+        }
+
+        function showVictoryScreen() {
+            // Calculate elapsed time
+            const timeTakenMs = Date.now() - gameStartTime;
+            const minutes = Math.floor(timeTakenMs / 60000);
+            const seconds = Math.floor((timeTakenMs % 60000) / 1000);
+            const timeString = `${minutes}m ${seconds}s`;
+
+            const case1Stats = cases.find(c => c.id === 1).totalProblemsSeen;
+            const case2Stats = cases.find(c => c.id === 2).totalProblemsSeen;
+
+            const html = `
+                <div class="max-w-2xl mx-auto mt-10 text-center">
+                    <div class="bg-emerald-900/20 border-2 border-emerald-500 p-10 shadow-2xl shadow-emerald-500/20 rounded relative">
+                        <h2 class="text-5xl typewriter-text text-emerald-400 mb-6">CASE CLOSED</h2>
+                        <p class="text-xl text-slate-300 mb-8">Excellent work, Detective ${detectiveName}.</p>
+                        
+                        <div class="text-left bg-slate-900 border border-slate-700 p-6 rounded text-sm text-slate-400 font-mono mb-8 space-y-2">
+                            <p>> ANALYZING FORENSIC DATA...</p>
+                            <p>> ILLEGAL CANCELING STOPPED... [OK]</p>
+                            <p>> LONG DIVISION PROCEDURES CORRECTED... [OK]</p>
+                            <p>> FILE #1 EVIDENCE ANALYZED... [${case1Stats} ITEMS]</p>
+                            <p>> FILE #2 EVIDENCE ANALYZED... [${case2Stats} ITEMS]</p>
+                            <p>> TIME ELAPSED... [${timeString}]</p>
+                            <p class="text-emerald-400 mt-4">> THE ALGE-BRANCH BANK IS SECURE.</p>
+                        </div>
+
+                        <div class="inline-block border-4 border-amber-500 p-4 text-amber-500 transform rotate-[-5deg] font-bold text-2xl font-serif">
+                            TOP SECRET: MISSION ACCOMPLISHED
+                        </div>
+                    </div>
+                </div>
+            `;
+            setScreen(html);
+        }
+
+        // --- INITIALIZATION ---
+        function init() {
+            const loginHtml = `
+                <div class="max-w-md mx-auto mt-20 bg-slate-900 border border-slate-700 p-8 rounded shadow-2xl relative">
+                    <div class="absolute -top-3 -left-3 w-6 h-6 border-t-2 border-l-2 border-emerald-500"></div>
+                    <div class="absolute -bottom-3 -right-3 w-6 h-6 border-b-2 border-r-2 border-emerald-500"></div>
+                    
+                    <h2 class="text-2xl font-bold text-center text-emerald-400 mb-6">DETECTIVE LOGIN</h2>
+                    <p class="text-slate-400 text-sm mb-6 text-center">Enter your alias to access the secure forensic files.</p>
+                    
+                    <input type="text" id="login-name" class="w-full bg-slate-950 border border-slate-600 text-emerald-300 p-3 mb-4 focus:border-emerald-500 focus:outline-none font-mono text-center" placeholder="e.g. ALGEBRA_HOUND">
+                    
+                    <button onclick="handleLogin()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-slate-900 font-bold py-3 px-4 rounded-sm transition-colors">
+                        INITIALIZE CONNECTION
+                    </button>
+                    <p id="login-feedback" class="text-red-400 text-xs text-center mt-4 h-4"></p>
+                </div>
+            `;
+            setScreen(loginHtml);
+        }
+
+        // Start App
+        init();
+
+    </script>
+</body>
+</html>
